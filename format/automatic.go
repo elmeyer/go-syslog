@@ -65,9 +65,9 @@ func detect(data []byte) int {
 func (f *Automatic) GetParser(line []byte) LogParser {
 	switch format := detect(line); format {
 	case detectedRFC3164:
-		return &parserWrapper{rfc3164.NewParser(line)}
+		return &ParserWrapper{rfc3164.NewParser(line)}
 	case detectedRFC5424:
-		return &parserWrapper{rfc5424.NewParser(line)}
+		return &ParserWrapper{rfc5424.NewParser(line)}
 	default:
 		// If the line was an RFC6587 line, the splitter should already have removed the length,
 		// so one of the above two will be chosen if the line is correctly formed. However, it
@@ -75,7 +75,7 @@ func (f *Automatic) GetParser(line []byte) LogParser {
 		// will return detectedRFC6587. The line may also simply be malformed after the length in
 		// which case we will have detectedUnknown. In this case we return the simplest parser so
 		// the illegally formatted line is properly handled
-		return &parserWrapper{rfc3164.NewParser(line)}
+		return &ParserWrapper{rfc3164.NewParser(line)}
 	}
 }
 

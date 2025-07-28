@@ -20,10 +20,10 @@ type Format interface {
 	GetSplitFunc() bufio.SplitFunc
 }
 
-type parserWrapper struct {
+type ParserWrapper struct {
 	syslogparser.LogParser
 }
 
-func (w *parserWrapper) Dump() LogParts {
+func (w *ParserWrapper) Dump() LogParts {
 	return LogParts(w.LogParser.Dump())
 }

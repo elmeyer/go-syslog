@@ -11,7 +11,7 @@ import (
 type RFC6587 struct{}
 
 func (f *RFC6587) GetParser(line []byte) LogParser {
-	return &parserWrapper{rfc5424.NewParser(line)}
+	return &ParserWrapper{rfc5424.NewParser(line)}
 }
 
 func (f *RFC6587) GetSplitFunc() bufio.SplitFunc {

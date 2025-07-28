@@ -9,7 +9,7 @@ import (
 type RFC5424 struct{}
 
 func (f *RFC5424) GetParser(line []byte) LogParser {
-	return &parserWrapper{rfc5424.NewParser(line)}
+	return &ParserWrapper{rfc5424.NewParser(line)}
 }
 
 func (f *RFC5424) GetSplitFunc() bufio.SplitFunc {

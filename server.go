@@ -343,8 +343,6 @@ loop:
 	s.wait.Done()
 }
 
-// parse runs the format's parser on line. A panic in the parser is returned
-// as an error with nil logParts, so a malformed message cannot crash the process.
 func (s *Server) parse(line []byte) (logParts format.LogParts, err error) {
 	defer func() {
 		if r := recover(); r != nil {

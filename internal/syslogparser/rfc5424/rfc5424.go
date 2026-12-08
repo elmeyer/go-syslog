@@ -92,7 +92,7 @@ func (p *Parser) Parse() error {
 	sdStart := p.cursor
 	sd, err := p.parseStructuredData()
 	if err != nil {
-		// Keep the rest of the line as message instead of dropping it
+		// Keep the rest of the line as message
 		p.structuredData = "-"
 		p.cursor = sdStart
 		if p.cursor < p.l {

@@ -3,7 +3,6 @@ package format
 import (
 	"bufio"
 	"bytes"
-	"strconv"
 
 	"gopkg.in/mcuadros/go-syslog.v2/internal/syslogparser/rfc3164"
 	"gopkg.in/mcuadros/go-syslog.v2/internal/syslogparser/rfc5424"
@@ -36,8 +35,7 @@ const (
 func detect(data []byte) int {
 	// all formats have a sapce somewhere
 	if i := bytes.IndexByte(data, ' '); i > 0 {
-		pLength := data[0:i]
-		if _, err := strconv.Atoi(string(pLength)); err == nil {
+		if _, ok := parseOctetCount(data[0:i]); ok {
 			return detectedRFC6587
 		}
 		// are we starting with <

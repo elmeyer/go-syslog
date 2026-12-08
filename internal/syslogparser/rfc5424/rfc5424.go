@@ -89,8 +89,15 @@ func (p *Parser) Parse() error {
 
 	p.header = hdr
 
+	sdStart := p.cursor
 	sd, err := p.parseStructuredData()
 	if err != nil {
+		// Keep the rest of the line as message instead of dropping it
+		p.structuredData = "-"
+		p.cursor = sdStart
+		if p.cursor < p.l {
+			p.message = string(p.buff[p.cursor:])
+		}
 		return err
 	}
 
@@ -593,7 +600,20 @@ func parseUpToLen(buff []byte, cursor *int, l int, maxLen int, e error) (string,
 	if found {
 		result = string(buff[*cursor:to])
 	} else if to > max {
-		to = max // don't go past max
+		// Field exceeds maxLen: truncate it and skip to its end, so the
+		// following fields are still aligned.
+		for ; to < l; to++ {
+			if buff[to] == ' ' {
+				found = true
+				break
+			}
+		}
+
+		if found {
+			result = string(buff[*cursor:max])
+		} else {
+			to = max // don't go past max
+		}
 	}
 
 	*cursor = to

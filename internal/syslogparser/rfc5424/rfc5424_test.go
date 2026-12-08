@@ -684,6 +684,13 @@ func (s *Rfc5424TestSuite) TestParseAppName_Valid(c *C) {
 func (s *Rfc5424TestSuite) TestParseAppName_TooLong(c *C) {
 	// > 48chars
 	buff := []byte("suuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu ")
+	appName := string(buff[:48])
+
+	s.assertParseAppName(c, appName, buff, len(buff)-1, nil)
+}
+
+func (s *Rfc5424TestSuite) TestParseAppName_TooLongNoSpace(c *C) {
+	buff := []byte("suuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu")
 	appName := ""
 
 	s.assertParseAppName(c, appName, buff, 48, ErrInvalidAppName)
@@ -699,9 +706,9 @@ func (s *Rfc5424TestSuite) TestParseProcId_Valid(c *C) {
 func (s *Rfc5424TestSuite) TestParseProcId_TooLong(c *C) {
 	// > 128chars
 	buff := []byte("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaab ")
-	procId := ""
+	procId := string(buff[:128])
 
-	s.assertParseProcId(c, procId, buff, 128, ErrInvalidProcId)
+	s.assertParseProcId(c, procId, buff, len(buff)-1, nil)
 }
 
 func (s *Rfc5424TestSuite) TestParseMsgId_Valid(c *C) {
@@ -714,9 +721,9 @@ func (s *Rfc5424TestSuite) TestParseMsgId_Valid(c *C) {
 func (s *Rfc5424TestSuite) TestParseMsgId_TooLong(c *C) {
 	// > 32chars
 	buff := []byte("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ")
-	procId := ""
+	procId := string(buff[:32])
 
-	s.assertParseMsgId(c, procId, buff, 32, ErrInvalidMsgId)
+	s.assertParseMsgId(c, procId, buff, len(buff)-1, nil)
 }
 
 func (s *Rfc5424TestSuite) TestParseStructuredData_NilValue(c *C) {

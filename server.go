@@ -41,6 +41,7 @@ type Server struct {
 	format                  format.Format
 	handler                 Handler
 	lastError               error
+	lastErrorMutex          sync.Mutex
 	readTimeoutMilliseconds int64
 	tlsPeerNameFunc         TlsPeerNameFunc
 	datagramPool            sync.Pool
@@ -281,7 +282,7 @@ func (s *Server) goAcceptConnection(listener net.Listener) {
 func (s *Server) goScanConnection(connection net.Conn) {
 	scanner := bufio.NewScanner(connection)
 	if sf := s.format.GetSplitFunc(); sf != nil {
-		scanner.Split(sf)
+		scanner.Split(safeSplit(sf))
 	}
 
 	remoteAddr := connection.RemoteAddr()
@@ -342,17 +343,46 @@ loop:
 	s.wait.Done()
 }
 
-func (s *Server) parser(line []byte, client string, tlsPeer string) {
+// parse runs the format's parser on line. A panic in the parser is returned
+// as an error with nil logParts, so a malformed message cannot crash the process.
+func (s *Server) parse(line []byte) (logParts format.LogParts, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			logParts, err = nil, fmt.Errorf("parser panic: %v", r)
+		}
+	}()
+
 	parser := s.format.GetParser(line)
-	err := parser.Parse()
+	err = parser.Parse()
+	return parser.Dump(), err
+}
+
+// safeSplit converts a panic in sf into an error, which ends the scan.
+func safeSplit(sf bufio.SplitFunc) bufio.SplitFunc {
+	return func(data []byte, atEOF bool) (advance int, token []byte, err error) {
+		defer func() {
+			if r := recover(); r != nil {
+				advance, token, err = 0, nil, fmt.Errorf("split func panic: %v", r)
+			}
+		}()
+		return sf(data, atEOF)
+	}
+}
+
+func (s *Server) parser(line []byte, client string, tlsPeer string) {
+	logParts, err := s.parse(line)
 	if err != nil {
+		s.lastErrorMutex.Lock()
 		s.lastError = err
+		s.lastErrorMutex.Unlock()
 		if s.errChannel != nil {
 			s.errChannel <- &ParserError{err}
 		}
 	}
+	if logParts == nil {
+		return
+	}
 
-	logParts := parser.Dump()
 	logParts["client"] = client
 	if logParts["hostname"] == "" && (s.format == RFC3164 || s.format == Automatic) {
 		if i := strings.Index(client, ":"); i > 1 {
@@ -368,6 +398,8 @@ func (s *Server) parser(line []byte, client string, tlsPeer string) {
 
 // Returns the last error
 func (s *Server) GetLastError() error {
+	s.lastErrorMutex.Lock()
+	defer s.lastErrorMutex.Unlock()
 	return s.lastError
 }
 
@@ -478,8 +510,10 @@ func (s *Server) goParseDatagrams() {
 					return
 				}
 				if sf := s.format.GetSplitFunc(); sf != nil {
-					if _, token, err := sf(msg.message, true); err == nil {
+					if _, token, err := safeSplit(sf)(msg.message, true); err == nil {
 						s.parser(token, msg.client, "")
+					} else if s.errChannel != nil {
+						s.errChannel <- &ParserError{err}
 					}
 				} else {
 					s.parser(msg.message, msg.client, "")

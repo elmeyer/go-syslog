@@ -71,7 +71,7 @@ func (p *Parser) Parse() error {
 		p.cursor = tcursor
 	} else if err != nil {
 		return err
-	} else {
+	} else if p.cursor < p.l {
 		p.cursor++
 	}
 
@@ -151,8 +151,11 @@ func (p *Parser) parseTimestamp() (time.Time, error) {
 	var ts time.Time
 	var err error
 	var tsFmtLen int
-	var tsEnd int
 	var sub []byte
+
+	if p.cursor >= p.l {
+		return ts, syslogparser.ErrTimestampUnknownFormat
+	}
 
 	tsFmts := []string{
 		time.Stamp,
@@ -170,16 +173,15 @@ func (p *Parser) parseTimestamp() (time.Time, error) {
 	found := false
 	for _, tsFmt := range tsFmts {
 		tsFmtLen = len(tsFmt)
-		if tsEnd = p.cursor + tsFmtLen; tsEnd-p.l > 4 {
-			continue
-		}
 
 		if tsFmt == time.RFC3339 {
 			// check for 2006-01-02T15:04:05Z
-			if unicode.IsSpace(rune(p.buff[p.cursor+(tsFmtLen-5)])) {
+			if i := p.cursor + (tsFmtLen - 5); i == p.l || (i < p.l && unicode.IsSpace(rune(p.buff[i]))) {
 				tsFmtLen -= 5
 			}
-		} else if tsEnd-p.l > 0 {
+		}
+
+		if p.cursor+tsFmtLen > p.l {
 			continue
 		}
 
@@ -240,7 +242,7 @@ func (p *Parser) parseTag() (string, error) {
 	from := p.cursor
 
 	for {
-		if p.cursor == p.l {
+		if p.cursor >= p.l {
 			// no tag found, reset cursor for content
 			p.cursor = from
 			return "", nil

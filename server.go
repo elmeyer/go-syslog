@@ -2,6 +2,7 @@ package syslog
 
 import (
 	"bufio"
+	"context"
 	"crypto/tls"
 	"errors"
 	"fmt"
@@ -23,6 +24,10 @@ var (
 const (
 	datagramChannelBufferSize     = 10
 	defaultDatagramReadBufferSize = 64 * 1024
+
+	// DefaultTlsHandshakeTimeout bounds how long a TLS client may take to
+	// complete its handshake.
+	DefaultTlsHandshakeTimeout = 10 * time.Second
 )
 
 // A function type which gets the TLS peer name from the connection. Can return
@@ -44,6 +49,7 @@ type Server struct {
 	lastErrorMutex          sync.Mutex
 	readTimeoutMilliseconds int64
 	tlsPeerNameFunc         TlsPeerNameFunc
+	tlsHandshakeTimeout     time.Duration
 	datagramPool            sync.Pool
 	errChannel              chan error
 }
@@ -63,6 +69,7 @@ func NewServer() *Server {
 	},
 
 		datagramChannelSize: datagramChannelBufferSize,
+		tlsHandshakeTimeout: DefaultTlsHandshakeTimeout,
 	}
 }
 
@@ -89,6 +96,12 @@ func (s *Server) SetTimeout(millseconds int64) {
 // Set the function that extracts a TLS peer name from the TLS connection
 func (s *Server) SetTlsPeerNameFunc(tlsPeerNameFunc TlsPeerNameFunc) {
 	s.tlsPeerNameFunc = tlsPeerNameFunc
+}
+
+// Sets the time a TLS client has to complete its handshake. Zero or less
+// disables the limit.
+func (s *Server) SetTlsHandshakeTimeout(timeout time.Duration) {
+	s.tlsHandshakeTimeout = timeout
 }
 
 func (s *Server) SetDatagramChannelSize(size int) {
@@ -272,14 +285,42 @@ func (s *Server) goAcceptConnection(listener net.Listener) {
 				continue
 			}
 
-			s.goScanConnection(connection)
+			// Each connection gets its own goroutine before the TLS handshake,
+			// so a client that stalls the handshake cannot block Accept.
+			s.wait.Add(1)
+			go s.handleConnection(connection)
 		}
 
 		s.wait.Done()
 	}(listener)
 }
 
-func (s *Server) goScanConnection(connection net.Conn) {
+// handshake completes the TLS handshake within tlsHandshakeTimeout. It is
+// aborted when the server is killed.
+func (s *Server) handshake(tlsConn *tls.Conn) error {
+	ctx := context.Background()
+	if s.tlsHandshakeTimeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, s.tlsHandshakeTimeout)
+		defer cancel()
+	}
+
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	go func() {
+		select {
+		case <-s.doneTcp:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+
+	return tlsConn.HandshakeContext(ctx)
+}
+
+// handleConnection reads syslog messages from connection until it is closed.
+// The caller must have called s.wait.Add(1).
+func (s *Server) handleConnection(connection net.Conn) {
 	scanner := bufio.NewScanner(connection)
 	if sf := s.format.GetSplitFunc(); sf != nil {
 		scanner.Split(safeSplit(sf))
@@ -294,11 +335,12 @@ func (s *Server) goScanConnection(connection net.Conn) {
 	tlsPeer := ""
 	if tlsConn, ok := connection.(*tls.Conn); ok {
 		// Handshake now so we get the TLS peer information
-		if err := tlsConn.Handshake(); err != nil {
+		if err := s.handshake(tlsConn); err != nil {
 			if s.errChannel != nil {
 				s.errChannel <- &HandshakeError{err, remoteAddr, tlsConn.ConnectionState()}
 			}
 			connection.Close()
+			s.wait.Done()
 			return
 		}
 		if s.tlsPeerNameFunc != nil {
@@ -306,16 +348,13 @@ func (s *Server) goScanConnection(connection net.Conn) {
 			tlsPeer, ok = s.tlsPeerNameFunc(tlsConn)
 			if !ok {
 				connection.Close()
+				s.wait.Done()
 				return
 			}
 		}
 	}
 
-	var scanCloser *ScanCloser
-	scanCloser = &ScanCloser{scanner, connection}
-
-	s.wait.Add(1)
-	go s.scan(scanCloser, client, tlsPeer)
+	s.scan(&ScanCloser{scanner, connection}, client, tlsPeer)
 }
 
 func (s *Server) scan(scanCloser *ScanCloser, client string, tlsPeer string) {
